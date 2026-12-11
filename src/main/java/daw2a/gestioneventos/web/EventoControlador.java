@@ -4,6 +4,7 @@ import daw2a.gestioneventos.dominio.Evento;
 import daw2a.gestioneventos.dto.EventoRequestDTO;
 import daw2a.gestioneventos.dto.EventoResponseDTO;
 import daw2a.gestioneventos.servicio.EventoServicio;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -57,7 +58,7 @@ public class EventoControlador {
         return ResponseEntity.ok(evento);
     }
     @PostMapping
-    public ResponseEntity<EventoResponseDTO> creaEvento(@RequestBody EventoRequestDTO evento) {
+    public ResponseEntity<EventoResponseDTO> creaEvento(@Valid @RequestBody EventoRequestDTO evento) {
         EventoResponseDTO eventoGuardado = eventoServicio.crearEvento(evento);
         return ResponseEntity.status(HttpStatus.CREATED).body(eventoGuardado);
     }
@@ -68,7 +69,7 @@ public class EventoControlador {
         return ResponseEntity.ok(eventoActualizado);}
 
     @PutMapping("/{id}")
-    public ResponseEntity<EventoResponseDTO> editEvento(@PathVariable Long id, @RequestBody EventoRequestDTO evento) {
+    public ResponseEntity<EventoResponseDTO> editEvento(@PathVariable Long id, @Valid @RequestBody EventoRequestDTO evento) {
         EventoResponseDTO eventoActualizado = eventoServicio.actualizarEvento(id, evento);
         return ResponseEntity.ok(eventoActualizado);
     }

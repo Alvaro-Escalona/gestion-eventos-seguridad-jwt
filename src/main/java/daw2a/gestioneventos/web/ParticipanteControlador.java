@@ -1,13 +1,21 @@
 package daw2a.gestioneventos.web;
 
 import daw2a.gestioneventos.dominio.Participante;
+import daw2a.gestioneventos.dto.ParticipanteRequestDTO;
+import daw2a.gestioneventos.dto.ParticipanteResponseDTO;
 import daw2a.gestioneventos.servicio.ParticipanteServicio;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+/**
+ * API de participantes. La entidad nunca sale ni entra por HTTP: se usan
+ * {@link ParticipanteRequestDTO} / {@link ParticipanteResponseDTO}, y la
+ * contraseña jamás aparece en la respuesta.
+ */
 @RestController
 @RequestMapping("/api/v1/participantes")
 public class ParticipanteControlador {
@@ -19,16 +27,24 @@ public class ParticipanteControlador {
     }
 
     @GetMapping
-    public ResponseEntity<List<Participante>> listar() {
-        // TODO: implementar lógica real de listado de participantes
-        List<Participante> participantes = participanteServicio.listarParticipantes();
+    public ResponseEntity<List<ParticipanteResponseDTO>> listar() {
+        List<ParticipanteResponseDTO> participantes = participanteServicio.listarParticipantes()
+                .stream()
+                .map(ParticipanteResponseDTO::desde)
+                .toList();
         return ResponseEntity.ok(participantes);
     }
 
     @PostMapping
-    public ResponseEntity<Participante> crear(@RequestBody Participante participante) {
-        // TODO: implementar lógica real de creación (validaciones, etc.)
-        Participante creado = participanteServicio.crearParticipante(participante);
-        return ResponseEntity.status(HttpStatus.CREATED).body(creado);
+    public ResponseEntity<ParticipanteResponseDTO> crear(@Valid @RequestBody ParticipanteRequestDTO datos) {
+        Participante entidad = Participante.builder()
+                .nombre(datos.getNombre())
+                .usuario(datos.getUsuario())
+                .contrasenia(datos.getContrasenia())
+                .build();
+
+        Participante creado = participanteServicio.crearParticipante(entidad);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ParticipanteResponseDTO.desde(creado));
     }
 }

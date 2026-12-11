@@ -1,7 +1,6 @@
 package daw2a.gestioneventos.dominio;
 
 import com.fasterxml.jackson.annotation.JsonBackReference;
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Size;
 import lombok.*;
@@ -26,7 +25,10 @@ public class Participante {
     private String usuario;
 
     @Column(nullable = false)
-    @JsonIgnore
+    // Sin @JsonIgnore: la contraseña sí debe poder viajar en la petición de
+    // alta (POST /api/v1/participantes). Ninguna respuesta serializa esta
+    // entidad, porque los controladores devuelven DTOs (ParticipanteResponseDTO
+    // no incluye la contraseña), de modo que nunca se expone.
     private String contrasenia;
 
     @ManyToOne
