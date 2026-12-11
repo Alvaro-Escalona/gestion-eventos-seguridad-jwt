@@ -3,9 +3,12 @@ package daw2a.gestioneventos.config;
 import daw2a.gestioneventos.dominio.Evento;
 import daw2a.gestioneventos.dominio.Organizador;
 import daw2a.gestioneventos.dominio.Participante;
+import daw2a.gestioneventos.dominio.Rol;
+import daw2a.gestioneventos.dominio.Usuario;
 import daw2a.gestioneventos.repo.EventoRepo;
 import daw2a.gestioneventos.repo.OrganizadorRepo;
 import daw2a.gestioneventos.repo.ParticipanteRepo;
+import daw2a.gestioneventos.repo.UsuarioRepo;
 import net.datafaker.Faker;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
@@ -27,6 +30,7 @@ public class DataInitializer {
     ApplicationRunner loadData(OrganizadorRepo organizadorRepo,
                                EventoRepo eventoRepo,
                                ParticipanteRepo participanteRepo,
+                               UsuarioRepo usuarioRepo,
                                @Value("${seed.organizadores:5}") int seedOrganizadores,
                                @Value("${seed.eventos:10}") int seedEventos,
                                @Value("${seed.participantes:20}") int seedParticipantes) {
@@ -34,6 +38,23 @@ public class DataInitializer {
             Faker faker = new Faker(new Locale("es"));
             Random rnd = new Random();
             BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+
+            // Usuarios de prueba para la capa de seguridad (solo en dev).
+            // Contraseñas ficticias, nunca datos reales.
+            if (usuarioRepo.count() == 0) {
+                usuarioRepo.save(Usuario.builder()
+                        .username("organizador")
+                        .email("organizador@ejemplo.com")
+                        .password(encoder.encode("organizador123"))
+                        .rol(Rol.ORGANIZADOR)
+                        .build());
+                usuarioRepo.save(Usuario.builder()
+                        .username("participante")
+                        .email("participante@ejemplo.com")
+                        .password(encoder.encode("participante123"))
+                        .rol(Rol.PARTICIPANTE)
+                        .build());
+            }
 
             if (organizadorRepo.count() == 0 && seedOrganizadores > 0) {
                 for (int i = 0; i < seedOrganizadores; i++) {
