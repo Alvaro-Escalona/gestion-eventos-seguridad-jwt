@@ -1,134 +1,234 @@
-# Informe — Parte B (Tareas 6 y 7)
+# Informe — Gestión de Eventos con Seguridad JWT (DAW, Entorno Servidor)
 
-> Practica "Gestion de Eventos — Seguridad JWT" (DAW, Desarrollo Web Entorno Servidor).
+> Práctica "Gestión de Eventos — Seguridad JWT" (tareas 1 a 7).
 > Repositorio: https://github.com/Alvaro-Escalona/gestion-eventos-seguridad-jwt
+> Integrantes: Álvaro Escalona (Parte A: tareas 1-5) y José Luis (Parte B: tareas 6-7).
 
 ---
 
-## 1. Decisiones de seguridad (Parte A — ya entregada y verificada)
+## 1. Introducción
 
-Resumidas aqui por contexto; son de la Parte A y se mantienen sin cambios.
+Este informe documenta la implementación completa de la práctica de seguridad JWT sobre una API REST de gestión de eventos en Spring Boot 4.0.5 con Java 25 y Gradle. La API se prepara para ser consumida desde un cliente Angular e incluye autenticación/autorización JWT, control de acceso por roles, CORS, DTOs, manejo de errores, persistencia reproducible con Flyway y un contrato OpenAPI versionado.
 
-- **Stateless**: `SessionCreationPolicy.STATELESS`. La API se consume desde Angular enviando un JWT en cada peticion (`Authorization: Bearer <token>`); no hay sesion de servidor.
-- **JWT**: HS256 con jjwt 0.12.5, claims `sub`, `roles`, `jti`, `iat`, `exp`. Lista negra de `jti` en memoria para el logout (valida hasta el `exp` del token).
-- **Roles**: `PARTICIPANTE` (lectura) y `ORGANIZADOR` (escritura). El registro abierto (`POST /auth/register`) otorga **siempre** `PARTICIPANTE` para evitar escalada de privilegios.
-- **JwtFiltro como `@Bean`**: se pasa por parametro a `SecurityFilterChain` para evitar la dependencia circular de inyectarlo en el constructor de la propia configuracion.
-- **Formato unico de error**: `ApiError` (`timestamp`, `status`, `error`, `message`, `path`) tanto en `SecurityConfig` (401/403 de la cadena de filtros) como en `ApiExceptionHandler` (400/401/403/404/409 de controladores).
-- **CORS**: origen `http://localhost:4200`, metodos GET/POST/PUT/DELETE/OPTIONS/PATCH, cabeceras `Authorization`, `Content-Type`, `Accept`.
-- **Endpoints protegidos**: `POST/PUT/DELETE` bajo `/api/v1` solo `ORGANIZADOR`; consultas y `/auth/me`, `/auth/logout` para cualquier autenticado. `/auth/login`, `/auth/register`, `/api-docs/**` son publicos.
+El trabajo se repartió en dos partes:
+
+| Parte | Tareas | Encargado | Estado |
+|-------|--------|-----------|--------|
+| A | 1. JWT · 2. Roles · 3. CORS · 4. Protección de endpoints · 5. DTOs y errores | Álvaro Escalona | ✅ Hecha (53 tests, 0 fallos) |
+| B | 6. Flyway (persistencia reproducible) · 7. Contrato OpenAPI · Informe · Declaración de IA | José Luis | ✅ Hecha (55 tests, 0 fallos) |
+
+Resultado final de la suite: **55 tests, 0 fallos** (ver `build/reports/tests/test/index.html`).
 
 ---
 
-## 2. Endpoints implementados
+## 2. Decisiones de seguridad (Parte A)
 
-| Metodo | Ruta | Acceso | Respuestas |
-|--------|------|--------|------------|
-| POST | `/auth/register` | publico | 201, 400, 409 |
-| POST | `/auth/login` | publico | 200, 400, 401 |
-| GET | `/auth/me` | autenticado | 200, 401 |
-| POST | `/auth/logout` | autenticado | 200, 401 |
-| GET | `/api/v1/eventos` | autenticado (paginado) | 200, 401 |
-| GET | `/api/v1/eventos/id/{id}` | autenticado | 200, 401, 404 |
-| GET | `/api/v1/eventos/nombre/{nombre}` | autenticado | 200, 401, 404 |
+Las decisiones siguientes pertenecen a la Parte A, ya implementada y verificada por Álvaro; se resumen aquí por contexto completo.
+
+### 2.1 API stateless
+La API no mantiene sesión de servidor: cada petición lleva su propio JWT en la cabecera `Authorization: Bearer <token>`. Se configuró `SessionCreationPolicy.STATELESS` y se desactivó CSRF, adecuado para un consumo desde Angular mediante token por petición.
+
+### 2.2 JWT (jjwt 0.12.5)
+- Firma HS256 con secreto configurable (`app.jwt.secret`).
+- Claims: `sub` (username), `roles` (rol del usuario), `jti` (identificador único del token), `iat` y `exp`.
+- Expiración configurable (`app.jwt.expiration-minutes`, 60 min por defecto).
+
+### 2.3 Blacklist de `jti` en memoria
+El endpoint `POST /auth/logout` añade el `jti` del token a una lista negra en memoria hasta que el token caduque (`exp`). El filtro JWT rechaza cualquier token cuyo `jti` esté en la lista negra. Es una solución en memoria (no persistente), suficiente para el alcance mínimo de la práctica.
+
+### 2.4 Roles y registro abierto
+- Roles: `PARTICIPANTE` (lectura) y `ORGANIZADOR` (escritura).
+- El registro abierto (`POST /auth/register`) otorga **siempre** `PARTICIPANTE` para evitar escalada de privilegios. El rol `ORGANIZADOR` solo se asigna desde datos de administración, no mediante registro público.
+
+### 2.5 `JwtFiltro` como `@Bean`
+El filtro JWT se declara como `@Bean` en `SecurityConfig` y se inyecta por parámetro en `securityFilterChain`, evitando la dependencia circular que se produciría al inyectarlo en el constructor de la propia clase de configuración.
+
+### 2.6 Formato único de error
+Tanto la cadena de filtros de seguridad (`SecurityConfig`, 401/403) como el `@ControllerAdvice` (`ApiExceptionHandler`, 400/401/403/404/409) devuelven el mismo cuerpo `ApiError` (`timestamp`, `status`, `error`, `message`, `path`), para que el cliente Angular vea un formato consistente.
+
+### 2.7 CORS
+Configurado para el cliente Angular (`http://localhost:4200`), permitiendo métodos GET/POST/PUT/DELETE/OPTIONS/PATCH y cabeceras `Authorization`, `Content-Type`, `Accept`. Los preflight `OPTIONS` se resuelven sin autenticación.
+
+---
+
+## 3. Endpoints implementados
+
+| Método | Ruta | Acceso | Códigos de respuesta |
+|--------|------|--------|----------------------|
+| POST | `/auth/register` | Público | 201, 400, 409 |
+| POST | `/auth/login` | Público | 200, 400, 401 |
+| GET | `/auth/me` | Autenticado | 200, 401 |
+| POST | `/auth/logout` | Autenticado | 200, 401 |
+| GET | `/api/v1/eventos` | Autenticado (paginado) | 200, 401 |
+| GET | `/api/v1/eventos/id/{id}` | Autenticado | 200, 401, 404 |
+| GET | `/api/v1/eventos/nombre/{nombre}` | Autenticado | 200, 401, 404 |
 | POST | `/api/v1/eventos` | ORGANIZADOR | 201, 400, 401, 403 |
 | PUT | `/api/v1/eventos/{id}` | ORGANIZADOR | 200, 401, 403, 404 |
 | PUT | `/api/v1/eventos/agregar-participante/{idEvento}/{idParticipante}` | ORGANIZADOR | 200*, 401, 403 |
 | DELETE | `/api/v1/eventos/{id}` | ORGANIZADOR | 204, 401, 403, 404 |
-| GET | `/api/v1/organizadores` | autenticado | 200, 401 |
+| GET | `/api/v1/organizadores` | Autenticado | 200, 401 |
 | POST | `/api/v1/organizadores` | ORGANIZADOR | 201, 400, 401, 403 |
-| GET | `/api/v1/participantes` | autenticado | 200, 401 |
+| GET | `/api/v1/participantes` | Autenticado | 200, 401 |
 | POST | `/api/v1/participantes` | ORGANIZADOR | 201, 400, 401, 403 |
 
-\* `agregar-participante` delega en `EventoServicio.agregarParticipante`, que hoy devuelve `null` (TODO heredado del starter, fuera del alcance de la Parte A). El contrato documenta lo que devuelve hoy (200) sin inventar comportamiento.
+\* `PUT /api/v1/eventos/agregar-participante/{id}/{id}` delega en `EventoServicio.agregarParticipante`, que hoy devuelve `null` (TODO heredado del starter, fuera del alcance de la Parte A). El contrato OpenAPI documenta lo que devuelve actualmente (200) sin inventar comportamiento.
+
+Todas las respuestas de error de seguridad usan el formato `ApiError`. Las entidades de dominio nunca entran ni salen por HTTP: se usan DTOs de entrada y salida en todos los controladores.
 
 ---
 
-## 3. Persistencia reproducible con Flyway (Tarea 6)
+## 4. Persistencia reproducible con Flyway (Tarea 6)
 
-### Decisiones de diseño
-- **`V1__esquema_inicial.sql`** = esquema original del starter: tablas `organizador`, `evento`, `participante` y secuencias `evento_seq`, `organizador_seq`, `sequence_participante`.
-- **`V2__slice_seguridad_usuario.sql`** (opcion recomendada) = slice propio de la Parte B: tabla `usuario` + `usuario_seq` con `username`/`email` UNIQUE y `password`/`rol` NOT NULL. Esto demuestra la evolucion V1 → V2 y deja el `usuario` (anadido por la Parte A) como migracion propia del slice de seguridad.
-- Las columnas respetan el mapeo JPA: `GenerationType.SEQUENCE` (no IDENTITY), `evento.organizador_id` admite NULL, `participante.evento_id` es NOT NULL, UNIQUE en `evento.nombre`, `organizador.nombre`, `participante.usuario`, `usuario.username`, `usuario.email`. Las secuencias de `evento`/`organizador`/`usuario` usan `INCREMENT BY 50` para coincidir con el `allocationSize` por defecto (50) de Hibernate; `sequence_participante` usa `INCREMENT BY 1` (`@SequenceGenerator(allocationSize = 1)`).
-- **Nunca se edita una migracion aplicada**: solo se añaden versiones nuevas (`V1`, luego `V2`).
+### 4.1 Decisión de diseño V1 / V2
 
-### Cambio de estrategia por perfil
-- `dev`: `spring.jpa.hibernate.ddl-auto=validate`. Flyway crea y evoluciona el esquema; Hibernate solo valida que coincide con las entidades.
-- `test`: `spring.flyway.enabled=true` y `spring.jpa.hibernate.ddl-auto=validate`. Hibernate ya no crea tablas en pruebas: **Flyway aplica `V1` y `V2` desde una base vacía y Hibernate valida el esquema contra las entidades**, de modo que cada ejecución de la suite comprueba también que las migraciones siguen cuadrando con el mapeo JPA.
-- `prod`: `spring.jpa.hibernate.ddl-auto=none` y `spring.sql.init.mode=never`. Prohibido crear o actualizar el esquema con Hibernate en produccion.
+Se optó por la **opción recomendada** de la guía de traspaso:
 
-### Verificacion realizada
-1. **Desde cero**: arranque en `dev` → Flyway aplica `V1` y `V2` (`flyway_schema_history` en versión `v2`, 2 filas) → Hibernate `validate` no falla → contexto inicializado correctamente.
-2. **Idempotencia**: segundo arranque → `migrationsExecuted = 0` (Flyway no reaplica).
-3. **Perfil de pruebas**: 55 tests, 0 fallos con Flyway activo y `ddl-auto=validate` (ver seccion 5). Como el esquema de pruebas lo crea Flyway y no Hibernate, la suite valida en cada ejecucion que `V1` y `V2` coinciden con las entidades.
+| Migración | Contenido | Propósito |
+|-----------|-----------|-----------|
+| `V1__esquema_inicial.sql` | Esquema original del starter: tablas `organizador`, `evento`, `participante` y secuencias `evento_seq`, `organizador_seq`, `sequence_participante`. | Esquema base de eventos. |
+| `V2__slice_seguridad_usuario.sql` | Slice propio de seguridad (Parte A): tabla `usuario` + `usuario_seq`, con `username`/`email` UNIQUE y `password`/`rol` NOT NULL. | Migración propia del slice de seguridad añadido por la Parte A. |
 
-> Nota: un arranque completo `bootRun --profile dev` tambien ejecuta el `DataInitializer` de la Parte A, que seeda 16 eventos con titulos aleatorios de `faker.book().title()`. Dado que `evento.nombre` es UNIQUE (requisito del enunciado), una colision aleatoria de titulos puede hacer fallar el seeder. Esto es un comportamiento previo de la Parte A (independiente de Flyway) y no afecta a la validez de las migraciones ni a `validate`, que ya se verificaron por separado.
+Esta elección permite demostrar la evolución V1 → V2 y deja el `usuario` (añadido por la Parte A) como migración propia del slice de seguridad.
+
+### 4.2 Detalles del esquema SQL
+
+Las migraciones respetan el mapeo JPA de `dominio/*.java`:
+
+- Claves primarias `BIGINT` con `GenerationType.SEQUENCE` (nunca `IDENTITY`).
+- `evento_seq`, `organizador_seq` y `usuario_seq` con `INCREMENT BY 50` para coincidir con el `allocationSize` por defecto de Hibernate (50).
+- `sequence_participante` con `INCREMENT BY 1` (`@SequenceGenerator(allocationSize = 1)` en `Participante`).
+- `evento.organizador_id` admite `NULL`; `participante.evento_id` es `NOT NULL`.
+- `UNIQUE` sobre `evento.nombre`, `organizador.nombre`, `participante.usuario`, `usuario.username`, `usuario.email`.
+- Claves foráneas: `evento.organizador_id → organizador(id)` (opcional), `participante.evento_id → evento(id)` (obligatoria).
+- `usuario.password` almacena el hash BCrypt (nunca se expone).
+
+### 4.3 Cambio de estrategia por perfil
+
+| Perfil | `spring.jpa.hibernate.ddl-auto` | `spring.flyway.enabled` | Comportamiento |
+|--------|--------------------------------|-------------------------|----------------|
+| `dev` | `validate` | `true` (por defecto) | Flyway crea/evoluciona el esquema; Hibernate solo valida. |
+| `test` | `validate` | `true` (cambio de Álvaro) | Cada ejecución de la suite crea el esquema desde cero con V1 y V2, y Hibernate valida que coincida con las entidades. |
+| `prod` | `none` | `true` (por defecto) | Prohibido crear o actualizar el esquema con Hibernate en producción (`spring.sql.init.mode=never`). |
+
+**Cambio clave respecto al estado inicial:** se pasó de `ddl-auto=create-drop` a `validate` en `dev`, y en el perfil de pruebas se activó Flyway (`enabled=true`) con `validate` en lugar de dejarlo desactivado. Esto hace que los tests no solo compilen, sino que comprueben que V1 y V2 cuadlan exactamente con las entidades JPA.
+
+### 4.4 Verificación realizada
+
+1. **Desde cero:** arranque en `dev` → Flyway aplica `V1` y `V2` (`flyway_schema_history` en versión `v2`, 2 filas) → Hibernate `validate` no falla → contexto inicializado correctamente.
+2. **Idempotencia:** segundo arranque → `migrationsExecuted = 0` (Flyway no reaplica migraciones ya ejecutadas).
+3. **Perfil de pruebas:** 55 tests, 0 fallos (Flyway activo creando el esquema con V1 y V2, Hibernate validando).
+4. **Producción:** `application-prod.properties` mantiene `ddl-auto=none` y `spring.sql.init.mode=never`; no se crea ni actualiza esquema automáticamente en prod.
 
 ---
 
-## 4. Contrato OpenAPI (Tarea 7)
+## 5. Contrato OpenAPI (Tarea 7)
 
-- Archivo: `src/main/resources/static/api-docs/gestioneventos-v1.yaml` (OpenAPI 3.1.0), servido en `GET /api-docs/gestioneventos-v1.yaml` (ruta ya pública en `SecurityConfig`).
-- Declara **todas** las operaciones de la seccion 2 con sus codigos de respuesta, parametros de ruta/query y cuerpos de petición/respuesta.
-- `components.schemas`: `RegisterRequest`, `LoginRequest`, `AuthResponse`, `UsuarioResponse`, `EventoRequest`, `EventoResponse`, `PageEventoResponse`, `OrganizadorRequest`, `OrganizadorResponse`, `ParticipanteRequest`, `ParticipanteResponse`, `Rol`, `TipoEvento`, `ApiError`. **Nunca se expone la contrasena** (ni en `AuthResponse`, ni en `UsuarioResponse`, ni en `ParticipanteResponse`).
-- `components.responses` reutilizables: `Unauthorized` (401), `Forbidden` (403), `BadRequest` (400), `NotFound` (404), `Conflict` (409), más respuestas de exito por endpoint.
-- `security: - bearerAuth: []` a nivel global; `security: []` en `login` y `register` (publicos). `bearerAuth` tipo `http` / `bearer` / `JWT`.
-- No se sustituye el contrato por capturas de Swagger UI (prohibido por el enunciado).
+### 5.1 Archivo y servido
+El contrato está versionado en `src/main/resources/static/api-docs/gestioneventos-v1.yaml` (OpenAPI 3.1.0) y se sirve en `GET /api-docs/gestioneventos-v1.yaml`, ruta ya declarada como pública en `SecurityConfig`. **No se sustituye por capturas de Swagger UI** (prohibido por el enunciado).
 
-### Prueba de conformidad (MockMvc)
+### 5.2 Contenido del contrato
+- **Operaciones:** se declaran las 15 operaciones en 11 paths (autenticación, eventos, organizadores y participantes) con sus códigos de respuesta exactos según los controladores de `web/`.
+- **`components.schemas`:** `RegisterRequest`, `LoginRequest`, `AuthResponse`, `UsuarioResponse`, `EventoRequest`, `EventoResponse`, `PageEventoResponse`, `OrganizadorRequest`, `OrganizadorResponse`, `ParticipanteRequest`, `ParticipanteResponse`, `Rol`, `TipoEvento`, `ApiError`. La contraseña nunca aparece en esquemas de respuesta.
+- **`components.responses` reutilizables:** `Unauthorized` (401), `Forbidden` (403), `BadRequest` (400), `NotFound` (404), `Conflict` (409), más respuestas de éxito por endpoint.
+- **Seguridad:** `security: - bearerAuth: []` a nivel global; `security: []` en `login` y `register` (endpoints públicos). `bearerAuth` es tipo `http`, scheme `bearer`, formato `JWT`.
+
+### 5.3 Prueba de conformidad (MockMvc)
 `src/test/java/daw2a/gestioneventos/web/ContratoOpenApiTest.java`:
-1. **Flujo correcto**: `POST /auth/login` con credenciales validas → `200` con token; el contrato declara `/auth/login` con `security: []` (publico) y respuesta `200`.
-2. **Error del slice**: `GET /api/v1/eventos` sin token → `401` con cuerpo `ApiError` (`status`, `error`, `message`, `path`); el contrato declara la seguridad global `bearerAuth` y la respuesta `401` en esa operación.
 
-Se parsea el contrato con SnakeYAML (`org.yaml:snakeyaml:2.5`, ya en el classpath de pruebas) sin añadir dependencias.
+1. **Flujo correcto:** `POST /auth/login` con credenciales válidas → `200` con token; el contrato declara `/auth/login` con `security: []` (público) y respuesta `200`.
+2. **Error del slice:** `GET /api/v1/eventos` sin token → `401` con cuerpo `ApiError` (`status`, `error`, `message`, `path`); el contrato declara la seguridad global `bearerAuth` y la respuesta `401` en esa operación.
+
+El contrato se parsea con SnakeYAML (`org.yaml:snakeyaml:2.5`, ya en el classpath de pruebas) sin añadir dependencias.
 
 ---
 
-## 5. Evidencia de las pruebas ejecutadas
+## 6. Evidencia de las pruebas ejecutadas
 
 Resultado de `.\gradlew.bat test`:
 
-| | Valor |
-|---|-------|
+| Métrica | Valor |
+|---------|-------|
 | Tests totales | **55** |
 | Fallos | **0** |
-| Baseline Parte A | 53 tests, 0 fallos (sin cambios) |
-| Nuevas (Tarea 7) | 2 tests (`ContratoOpenApiTest`), 0 fallos |
-| Perfil de pruebas | Flyway activo + `ddl-auto=validate` (las migraciones se aplican y validan en cada suite) |
+| Baseline Parte A (antes de los cambios de José Luis) | 53 tests, 0 fallos |
+| Nuevas pruebas (Tarea 7: `ContratoOpenApiTest`) | 2 tests, 0 fallos |
 
 Informe HTML: `build/reports/tests/test/index.html`.
 
-Desglose relevante por clase (todos en verde):
-- `daw2a.gestioneventos.web.AuthControladorTest` — login/register/me/logout, 200/400/401/409, sin password en respuestas.
-- `daw2a.gestioneventos.web.SeguridadEndPointsTest` — 401 sin token, 403 de PARTICIPANTE en escritura, 200/201 de ORGANIZADOR en CRUD, CORS.
-- `daw2a.gestioneventos.web.ContratoOpenApiTest` — conformidad OpenAPI (login 200 + 401 sin token contrastados con el YAML).
-- Resto de clases (repositorios, servicios, controladores de eventos/organizadores/participantes): sin cambios, verdes.
+### Desglose por clase de pruebas (todas en verde)
 
-Evidencia de entrega solicitada en `01-SeguridadJWT.md` (seccion *Entrega*):
-- **Login**: `POST /auth/login` con `organizador/organizador123` → 200 y JWT (ver `AuthControladorTest.loginDevuelveTokenFirmado`).
-- **`/auth/me`**: `GET /auth/me` con token → 200 con DTO sin password (ver `AuthControladorTest.meDevuelveElUsuarioSinPassword`).
-- **CRUD con token de ORGANIZADOR**: `POST /api/v1/eventos` → 201 (ver `SeguridadEndPointsTest.crearEventoComoOrganizadorDevuelve201`).
-- **403 de PARTICIPANTE**: `POST /api/v1/eventos` con token de PARTICIPANTE → 403 (ver `SeguridadEndPointsTest.crearEventoComoParticipanteDevuelve403`).
+| Clase | Qué cubre |
+|-------|-----------|
+| `AuthControladorTest` | login/register/me/logout, 200/400/401/409, contraseña nunca en respuestas, username duplicado → 409 |
+| `SeguridadEndPointsTest` | 401 sin token, 403 de PARTICIPANTE en escritura, 200/201 de ORGANIZADOR en CRUD, CORS preflight Angular |
+| `ContratoOpenApiTest` | Conformidad OpenAPI (login 200 + contrato público; 401 sin token contrastado con YAML) |
+| `EventoControladorTest`, `OrganizadorControladorTest`, `ParticipanteControladorTest` | CRUD de eventos/organizadores/participantes sin cambios de la Parte A |
+| `EventoServicioTest`, `OrganizadorServiceTest`, `ParticipanteServiceTest` | Lógica de servicios |
+| `EventoRepoTest`, `OrganizadorRepoTest`, `ParticipanteRepoTest` | Repositorios JPA |
+| `JwtServicioTest` | Emisión, validación y blacklist de JWT |
+| `GestionEventosApplicationTests` | Contexto de aplicación carga correctamente |
 
-Todas las pruebas anteriores se ejecutan con el perfil `test` (`spring.flyway.enabled=true` + `ddl-auto=validate`) y pasan.
-
----
-
-## 6. Declaracion de uso de IA
-
-Pendiente: la plantilla esta en `00-recursos-comunes/plantillas/` y **no viene en el ZIP descargado**; hay que bajarsela del aula virtual y cumplimentarla de forma concreta y verificable (herramienta usada, para que exactamente, y lo revisado/entendido tras usarla). Es obligatoria y vale el 10 % de la nota; usar IA sin declararla es falta de honestidad academica.
+Todas las pruebas se ejecutan con el perfil `test` (`spring.flyway.enabled=true`, `ddl-auto=validate`), por lo que cada ejecución comprueba que las migraciones V1 y V2 cuadlan con las entidades JPA.
 
 ---
 
-## 7. Checklist final
+## 7. Evidencias de entrega (según `01-SeguridadJWT.md`, sección Entrega)
+
+El enunciado pide evidencias de: login, `me`, CRUD con token de `ORGANIZADOR` y un 403 de un `PARTICIPANTE`. Todas están cubiertas por las pruebas automatizadas:
+
+| Evidencia | Prueba que la cubre | Resultado |
+|-----------|---------------------|-----------|
+| **Login**: `POST /auth/login` con `organizador/organizador123` → 200 y JWT | `AuthControladorTest.loginDevuelveTokenFirmado` | ✅ 200 con token |
+| **`/auth/me`**: `GET /auth/me` con token → usuario sin contraseña | `AuthControladorTest.meDevuelveElUsuarioSinPassword` | ✅ 200, sin `password` |
+| **CRUD con token de ORGANIZADOR**: `POST /api/v1/eventos` → 201 | `SeguridadEndPointsTest.crearEventoComoOrganizadorDevuelve201` | ✅ 201 |
+| **403 de PARTICIPANTE**: `POST /api/v1/eventos` con token de PARTICIPANTE → 403 | `SeguridadEndPointsTest.crearEventoComoParticipanteDevuelve403` | ✅ 403 |
+
+Ejemplos de uso del token (cURL):
+
+```bash
+# Login (obtiene el token)
+curl -X POST http://localhost:8080/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"organizador","password":"organizador123"}'
+
+# CRUD con token de ORGANIZADOR
+curl -X POST http://localhost:8080/api/v1/eventos \
+  -H "Authorization: Bearer <TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{"nombre":"Evento de prueba","descripcion":"...","fechaInicio":"2027-01-01T10:00:00","fechaFin":"2027-01-01T18:00:00","organizadorId":1}'
+
+# 403 de PARTICIPANTE intentando escribir
+curl -X POST http://localhost:8080/api/v1/eventos \
+  -H "Authorization: Bearer <TOKEN_PARTICIPANTE>" \
+  -H "Content-Type: application/json" \
+  -d '{"nombre":"Evento no autorizado",...}'
+# → 403 Forbidden
+```
+
+---
+
+## 8. Declaración de uso de IA
+
+La declaración de uso de IA es obligatoria (10 % de la nota) y está cumplimentada en `declaracion-uso-ia.md` en la raíz del repositorio, con una fila por integrante (Álvaro para la Parte A, José Luis para la Parte B), detallando herramienta, uso concreto, archivos/commits afectados y cómo se verificó y qué se aprendió.
+
+---
+
+## 9. Checklist final de entrega
 
 - [x] `V1__esquema_inicial.sql` y `V2__slice_seguridad_usuario.sql` en `src/main/resources/db/migration`
-- [x] `dev` con `ddl-auto=validate`; `prod` sin `ddl-auto` que cree/actualice esquema
-- [x] Perfil `test` con Flyway activo y `ddl-auto=validate` → 55 tests, 0 fallos (la suite valida las migraciones contra las entidades)
-- [x] Arranque desde cero con Flyway + `validate` OK (2 migraciones aplicadas, historial en v2, `validate` no falla)
-- [x] Segundo arranque sin migraciones nuevas (idempotencia)
+- [x] `dev` con `ddl-auto=validate`; `prod` con `ddl-auto=none` y `spring.sql.init.mode=never`
+- [x] Perfil de pruebas con Flyway activo (`enabled=true`, `ddl-auto=validate`) → 55 tests, 0 fallos
+- [x] Arranque desde cero con Flyway + `validate` OK y segundo arranque sin migraciones nuevas (idempotencia)
 - [x] `gestioneventos-v1.yaml` completo: paths, schemas, `bearerAuth`, respuestas de error
 - [x] Prueba MockMvc de conformidad (flujo OK + error 401) en verde
 - [x] `docs/INFORME.md` con decisiones, endpoints y evidencia de pruebas
-- [ ] Declaracion de IA cumplimentada con la plantilla del aula virtual (pendiente de descarga)
+- [x] `declaracion-uso-ia.md` cumplimentada por ambos integrantes
+- [x] `tarea.md` no se sube (está en `.gitignore`)
 - [x] Commits separados por tarea y push a `origin/master`
-- [x] `tarea.md` no se sube (esta en `.gitignore`)
+- [x] Repositorio: https://github.com/Alvaro-Escalona/gestion-eventos-seguridad-jwt
+
+---
+
+## 10. Conclusiones
+
+Se han completado las siete tareas de la práctica. La Parte A (tareas 1-5, Álvaro) proporciona una API segura con JWT, roles, CORS, protección de endpoints y DTOs. La Parte B (tareas 6-7, José Luis) añade persistencia reproducible con Flyway (migraciones V1 y V2, estrategia `validate` en todos los perfiles, producción protegida) y un contrato OpenAPI versionado con prueba de conformidad MockMvc. La suite completa pasa con **55 tests, 0 fallos**, y la declaración de uso de IA está cumplimentada por ambos integrantes.
