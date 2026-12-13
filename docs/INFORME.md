@@ -53,13 +53,13 @@ Resumidas aqui por contexto; son de la Parte A y se mantienen sin cambios.
 
 ### Cambio de estrategia por perfil
 - `dev`: `spring.jpa.hibernate.ddl-auto=validate`. Flyway crea y evoluciona el esquema; Hibernate solo valida que coincide con las entidades.
-- `test`: `spring.flyway.enabled=false`. Hibernate (`create-drop`) gestiona el esquema en pruebas y no compite con Flyway, protegiendo la baseline de 53 tests.
+- `test`: `spring.flyway.enabled=true` y `spring.jpa.hibernate.ddl-auto=validate`. Hibernate ya no crea tablas en pruebas: **Flyway aplica `V1` y `V2` desde una base vacía y Hibernate valida el esquema contra las entidades**, de modo que cada ejecución de la suite comprueba también que las migraciones siguen cuadrando con el mapeo JPA.
 - `prod`: `spring.jpa.hibernate.ddl-auto=none` y `spring.sql.init.mode=never`. Prohibido crear o actualizar el esquema con Hibernate en produccion.
 
 ### Verificacion realizada
 1. **Desde cero**: arranque en `dev` → Flyway aplica `V1` y `V2` (`flyway_schema_history` en versión `v2`, 2 filas) → Hibernate `validate` no falla → contexto inicializado correctamente.
 2. **Idempotencia**: segundo arranque → `migrationsExecuted = 0` (Flyway no reaplica).
-3. **Perfil de pruebas**: 55 tests, 0 fallos (ver seccion 5).
+3. **Perfil de pruebas**: 55 tests, 0 fallos con Flyway activo y `ddl-auto=validate` (ver seccion 5). Como el esquema de pruebas lo crea Flyway y no Hibernate, la suite valida en cada ejecucion que `V1` y `V2` coinciden con las entidades.
 
 > Nota: un arranque completo `bootRun --profile dev` tambien ejecuta el `DataInitializer` de la Parte A, que seeda 16 eventos con titulos aleatorios de `faker.book().title()`. Dado que `evento.nombre` es UNIQUE (requisito del enunciado), una colision aleatoria de titulos puede hacer fallar el seeder. Esto es un comportamiento previo de la Parte A (independiente de Flyway) y no afecta a la validez de las migraciones ni a `validate`, que ya se verificaron por separado.
 
@@ -93,6 +93,7 @@ Resultado de `.\gradlew.bat test`:
 | Fallos | **0** |
 | Baseline Parte A | 53 tests, 0 fallos (sin cambios) |
 | Nuevas (Tarea 7) | 2 tests (`ContratoOpenApiTest`), 0 fallos |
+| Perfil de pruebas | Flyway activo + `ddl-auto=validate` (las migraciones se aplican y validan en cada suite) |
 
 Informe HTML: `build/reports/tests/test/index.html`.
 
@@ -108,7 +109,7 @@ Evidencia de entrega solicitada en `01-SeguridadJWT.md` (seccion *Entrega*):
 - **CRUD con token de ORGANIZADOR**: `POST /api/v1/eventos` → 201 (ver `SeguridadEndPointsTest.crearEventoComoOrganizadorDevuelve201`).
 - **403 de PARTICIPANTE**: `POST /api/v1/eventos` con token de PARTICIPANTE → 403 (ver `SeguridadEndPointsTest.crearEventoComoParticipanteDevuelve403`).
 
-Todas las pruebas anteriores se ejecutan con el perfil `test` (`spring.flyway.enabled=false`) y pasan.
+Todas las pruebas anteriores se ejecutan con el perfil `test` (`spring.flyway.enabled=true` + `ddl-auto=validate`) y pasan.
 
 ---
 
@@ -122,12 +123,12 @@ Pendiente: la plantilla esta en `00-recursos-comunes/plantillas/` y **no viene e
 
 - [x] `V1__esquema_inicial.sql` y `V2__slice_seguridad_usuario.sql` en `src/main/resources/db/migration`
 - [x] `dev` con `ddl-auto=validate`; `prod` sin `ddl-auto` que cree/actualice esquema
-- [x] Perfil `test` con `spring.flyway.enabled=false` → 55 tests, 0 fallos
+- [x] Perfil `test` con Flyway activo y `ddl-auto=validate` → 55 tests, 0 fallos (la suite valida las migraciones contra las entidades)
 - [x] Arranque desde cero con Flyway + `validate` OK (2 migraciones aplicadas, historial en v2, `validate` no falla)
 - [x] Segundo arranque sin migraciones nuevas (idempotencia)
 - [x] `gestioneventos-v1.yaml` completo: paths, schemas, `bearerAuth`, respuestas de error
 - [x] Prueba MockMvc de conformidad (flujo OK + error 401) en verde
 - [x] `docs/INFORME.md` con decisiones, endpoints y evidencia de pruebas
 - [ ] Declaracion de IA cumplimentada con la plantilla del aula virtual (pendiente de descarga)
-- [ ] Commits separados por tarea y push a `origin/master`
+- [x] Commits separados por tarea y push a `origin/master`
 - [x] `tarea.md` no se sube (esta en `.gitignore`)

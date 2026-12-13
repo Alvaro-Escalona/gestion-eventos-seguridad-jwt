@@ -66,6 +66,17 @@ El perfil `dev` usa **H2 en memoria** y siembra dos usuarios de prueba:
 > `app.jwt.secret` en `application.properties` es un valor de desarrollo;
 > en producción se inyecta con la variable de entorno `APP_JWT_SECRET`.
 
+### De dónde salen las tablas
+
+Las tablas **no las crea Hibernate**: las crea **Flyway** al arrancar, aplicando
+[`V1__esquema_inicial.sql`](src/main/resources/db/migration/V1__esquema_inicial.sql)
+y
+[`V2__slice_seguridad_usuario.sql`](src/main/resources/db/migration/V2__slice_seguridad_usuario.sql).
+El perfil `dev` usa `spring.jpa.hibernate.ddl-auto=validate`, de modo que
+Hibernate solo comprueba que el esquema migrado coincide con las entidades. En
+`prod` es `ddl-auto=none`: **nunca** se crea ni se actualiza el esquema desde
+JPA. Ver la [guía de migraciones](MIGRACIONES-FLYWAY.md).
+
 ### Dónde se configura CORS
 
 - **Propiedad**: `app.cors.allowed-origins` en
@@ -234,14 +245,19 @@ src/main/java/daw2a/gestioneventos/
 bash gradlew test
 ```
 
-**53 pruebas, 0 fallos.** Las 22 pruebas originales siguen en verde y se
-añaden 31 nuevas:
+**55 pruebas, 0 fallos.** Las 22 pruebas originales siguen en verde y se
+añaden 33 nuevas:
 
 | Clase | Nº | Qué comprueba |
 |--------|----|---------------|
 | `JwtServicioTest` | 14 | Claims `sub`/`roles`/`jti`/`iat`/`exp`, rechazo de firma ajena y token manipulado, caducidad, blacklist del logout, secreto corto |
 | `AuthControladorTest` | 8 | Register/login/me/logout, `400`/`401`/`409`, y que el registro **nunca** otorga `ORGANIZADOR` |
 | `SeguridadEndPointsTest` | 9 | `401` sin token o con token falsificado, `403` escribiendo como `PARTICIPANTE`, `201` como `ORGANIZADOR`, CORS preflight permitido/rechazado |
+| `ContratoOpenApiTest` | 2 | Conformidad del contrato OpenAPI: `login` → `200` con `security: []` y `GET /api/v1/eventos` sin token → `401` con cuerpo `ApiError`, contrastados con el YAML |
+
+En el perfil de pruebas **Flyway está activo con `ddl-auto=validate`**, así que
+cada ejecución de la suite crea el esquema desde cero con las migraciones y
+comprueba que cuadran con las entidades.
 
 ---
 
@@ -254,12 +270,18 @@ añaden 31 nuevas:
 - **HTTPS local / Swagger UI / Actuator**: no implementados en esta entrega.
   Las rutas `/api-docs/**` ya están reservadas como públicas en
   `SecurityConfig` para poder añadirlas sin romper la cadena de seguridad.
-- **Flyway y contrato OpenAPI**: ver `docs/ENUNCIADO.md` (tareas 6 y 7).
+- **Flyway y contrato OpenAPI**: implementados (tareas 6 y 7). El esquema lo
+  crean las migraciones `V1__esquema_inicial.sql` y
+  `V2__slice_seguridad_usuario.sql` en `src/main/resources/db/migration/`;
+  `dev` usa `ddl-auto=validate` y `prod` `ddl-auto=none`. El contrato está en
+  [`src/main/resources/static/api-docs/gestioneventos-v1.yaml`](src/main/resources/static/api-docs/gestioneventos-v1.yaml)
+  y se sirve en `GET /api-docs/gestioneventos-v1.yaml`.
 
 ---
 
 ## 9. Enlaces
 
 - [Enunciado de la tarea](docs/ENUNCIADO.md)
+- [Informe de la entrega](docs/INFORME.md)
 - [Guía de migraciones con Flyway](MIGRACIONES-FLYWAY.md)
 - Rúbrica: `rubrica.md` · Criterios: `ra-ce.md`
