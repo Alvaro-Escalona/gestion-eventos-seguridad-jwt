@@ -22,7 +22,10 @@
    deja de arrancar). Añade versiones nuevas.
 3. **No toques la Parte A** salvo para añadir lo que la tarea 6/7 exija
    (por ejemplo `spring.flyway.enabled` en el perfil `test`).
-4. Commits claros y separados por tarea.
+4. Los directorios `src/main/resources/db/migration/` y
+   `src/test/resources/db/migration/` ya existen (solo con un `.gitkeep`):
+   mete ahí tus `V*.sql`.
+5. Commits claros y separados por tarea.
 
 ---
 
@@ -63,8 +66,9 @@ Si la olvidas en la `V1`, el arranque fallará con `ddl-auto=validate`.
 
 - `spring-boot-starter-flyway` y `flyway-database-postgresql` **ya están en
   `build.gradle`**. No hay que añadir dependencias.
-- **No existe** `src/main/resources/db/migration`, así que Flyway arranca pero
-  no aplica nada.
+- **`src/main/resources/db/migration/` ya existe pero está vacío** (solo hay
+  un `.gitkeep`). Flyway arranca por la autoconfiguración de Spring Boot, pero
+  **no aplica ninguna migración** porque no hay scripts `V*.sql`.
 - Perfiles:
   - `application-dev.properties` → H2 en memoria + `ddl-auto=create-drop`
   - `application-test.properties` → H2 en memoria + `ddl-auto=create-drop`
