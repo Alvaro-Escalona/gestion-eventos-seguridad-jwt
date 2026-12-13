@@ -1,0 +1,13 @@
+# Declaración de uso de IA — Gestión de Eventos (Seguridad JWT)
+
+Completar por todos los integrantes, también si no se ha usado IA. No pegar
+credenciales ni datos personales de terceros.
+
+| Integrante | Herramienta/modelo o «no utilizada» | Uso concreto | Archivos/commits afectados | Cómo se verificó y qué se aprendió |
+|---|---|---|---|---|
+| Álvaro Escalona | Asistente de IA en OpenCode | Apoyo en las tareas 1–5 (JWT, roles, CORS, protección de endpoints, DTOs y errores). Decisiones de arquitectura y su justificación: API stateless con un JWT por petición, lista negra de `jti` en memoria hasta el `exp` para el logout, `POST /auth/register` otorgando siempre `PARTICIPANTE` para evitar escalada de privilegios y `JwtFiltro` declarado como `@Bean` en `SecurityConfig` para no romper los slices `@WebMvcTest`. Implementación asistida de `JwtServicio`, `JwtFiltro`, `SecurityConfig`, `AuthControlador`, `Usuario`/`Rol`, los DTOs de autenticación y `ApiExceptionHandler`. Depuración de cuatro fallos reales de compilación y de contexto, y redacción de las 31 pruebas nuevas y del README | `build.gradle`, `config/SecurityConfig.java`, `config/JwtFiltro.java`, `dominio/Usuario.java`, `dominio/Rol.java`, `servicio/JwtServicio.java`, `servicio/UsuarioDetailsService.java`, `web/AuthControlador.java`, `dto/`, `exception/ApiExceptionHandler.java`, `JwtServicioTest`, `AuthControladorTest`, `SeguridadEndPointsTest`, `README.md`; commits `refactor(web)`, `feat(seguridad)`, `test(seguridad)` y `docs` | Ejecutada la suite con `.\gradlew.bat test` tras cada cambio: 22 tests de partida → 53 con la Parte A → 55 con la Parte B, siempre sin fallos. Revisadas una a una las cuatro causas raíz: (1) `JwtFiltro` como `@Component` cargaba `JwtServicio` fuera del slice, (2) Spring Boot 4 usa Jackson 3 y `ObjectMapper` de Jackson 2 no resolvía, (3) el perfil `test` tapaba el `application.properties` de `main` y (4) `requireIssuedAt` de jjwt exige igualdad exacta del `iat` y rechazaba todos los tokens. Comprendidos y ahora explicables: el recorrido de una petición autenticada por la cadena de filtros, por qué BCrypt no es reversible, la diferencia entre `create-drop` y `validate`, y por qué el registro abierto no puede otorgar roles elevados |
+| José Luis | *(pendiente de cumplimentar)* | Tareas 6 y 7: migraciones Flyway, contrato OpenAPI, prueba de conformidad e informe | *(pendiente)* | *(pendiente)* |
+
+Cada integrante debe comprender y poder defender sus cambios. La IA puede
+ayudar a interpretar errores y conceptos; no sustituye la autoría ni justifica
+copiar una solución completa sin entenderla.
